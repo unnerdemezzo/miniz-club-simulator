@@ -31,6 +31,10 @@ L'app si apre sulla schermata **Impostazioni gara** (`#race-setup-screen`, `show
 - Voce telecronista: nella scelta ci sono Alice (predefinita) e le altre voci femminili, più "Voce di Slot Car", la voce maschile scelta con la stessa regola di Slot-Car (`js/commentary.js`: voce italiana predefinita del sistema, poi locale, poi la prima; velocità 1,04). Le altre voci maschili sono escluse (`SoundAndCommentary.isMaleVoice`).
 - Vista dal palco: il campo visivo viene da Menu → scheda 5 "Schermo" (misura, formato, distanza, zoom), `getStandFov()` in `src/main.js`.
 
+## Controller (dalla 1.8.0)
+
+`src/input/pads/` (`gamepads.ts`, `padlayouts.ts`, `padsetup.ts`) è lo stesso modulo di Che Campioni (unnerdemezzo/holly-benji-football-legends, `src/`): le correzioni vanno portate in tutti i giochi. `ControllerManager.getAllPads()` trasforma in standard solo i joypad che il browser non riconosce ma l'elenco pubblico (SDL_GameControllerDB) o la configurazione a mano sì; volanti, radiocomandi, Button Box, periferiche calibrate e tasti già scelti sui numeri propri di un controller restano letti come prima (`Bindings.padStandard` dice su quale numerazione sono stati scelti). Su un controller standard gli assi non sono mai grilletti.
+
 ## Accesso con codice e demo (dalla 1.7.0)
 
 Stesso sistema di unnerdemezzo/Slot-Car (`server/access.mjs`), adattato: `server/access.mjs` (logica, Redis REST), `api/access.js` (funzione Vercel), `middleware.js` + `server/access-middleware.mjs` (blocca tutto il sito tranne le pagine di accesso), `public/access.html` (`/access`, codice o "Prova la demo"), `public/admin.html` (`/admin`, genera/revoca codici con la password), `public/access-app/` (script e stile delle due pagine). Nel gioco: `src/access/access-gate.js` avvia `MiniZSimulatorApp` solo dopo `/api/access` e ricontrolla ogni minuto; `src/access/demo-mode.js` applica i limiti della demo (Circuito Club Veloce, Ferrari 499P, gara a tempo di 3 minuti, niente salvataggi).
