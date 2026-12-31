@@ -1,3 +1,22 @@
+import { adoptPads, hasPadSetup, loadPadSetups } from './pads/gamepads.ts';
+
+loadPadSetups();
+
+// Tasti di serie del joypad, numerati come nello standard dei browser
+const PAD_DEFAULTS = {
+  padSteerAxis: 0,
+  padThrottleAxis: -1,
+  padThrottleBtn: 7,
+  padBrakeBtn: 6,
+  padMarshalBtn: 3,
+  padCameraBtn: 1,
+  padReplayBtn: 2
+};
+// Vero se i tasti assegnati valgono per un controller standard: quelli di serie, o scelti su uno standard.
+// Quelli scelti sui numeri propri di un altro controller continuano a valere per lui com'era.
+const standardBindings = (b) =>
+  b.padStandard ?? Object.entries(PAD_DEFAULTS).every(([k, v]) => (b[k] ?? v) === v);
+
 export class ControllerManager {
   constructor(profileManager) {
     this.profileManager = profileManager;
@@ -55,7 +74,20 @@ export class ControllerManager {
   }
 
   getAllPads() {
-    return navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
+    const raw = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+    // Un joypad che il browser non riconosce, ma l'elenco pubblico o il suo proprietario sì, diventa standard.
+    // Volanti, radiocomandi, Button Box e periferiche calibrate qui restano come sono.
+    const wheel = this.getWheelConfig();
+    const calibrated = [wheel?.steer, wheel?.pedalThrottle, wheel?.pedalBrake, wheel?.rcSteer, wheel?.rcThrottle].map((c) => c?.device);
+    const usual = standardBindings(this.profileManager.getActiveProfile().controller.Bindings);
+    return adoptPads(raw)
+      .map((p, i) => {
+        const own = raw[i];
+        if (!own || p === own || own.mapping === 'standard' || hasPadSetup(own.id)) return p;
+        const special = this.isLikelyWheel(own.id) || this.isLikelyRcRadio(own.id) || this.isLikelyButtonBox(own.id);
+        return usual && !special && !calibrated.includes(own.id) ? p : own;
+      })
+      .filter(Boolean);
   }
 
   // Le periferiche si ritrovano per nome (l'indice cambia scollegando e ricollegando)
@@ -221,7 +253,7 @@ export class ControllerManager {
       return null;
     }
 
-    const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
+    const pads = this.getAllPads();
     if (pads.length === 0) {
       this.connectedGamepadName = null;
       this.activeGamepadIndex = -1;
@@ -230,7 +262,8 @@ export class ControllerManager {
 
     // Registra lo stato iniziale a riposo per ogni nuovo dispositivo
     for (const p of pads) {
-      if (!this.deviceRestingState.has(p.index)) {
+      // Cambiando lettura (riconosciuto o no) il riposo di prima non vale più
+      if (this.deviceRestingState.get(p.index)?.axes.length !== p.axes.length) {
         this.deviceRestingState.set(p.index, {
           axes: p.axes.map((v) => v),
           buttons: p.buttons.map((b) => b.value),
@@ -329,9 +362,10 @@ export class ControllerManager {
     });
 
     window.addEventListener('gamepadconnected', (e) => {
-      this.deviceRestingState.set(e.gamepad.index, {
-        axes: e.gamepad.axes.map((v) => v),
-        buttons: e.gamepad.buttons.map((b) => b.value),
+      const pad = this.getAllPads().find((p) => p.index === e.gamepad.index) ?? e.gamepad;
+      this.deviceRestingState.set(pad.index, {
+        axes: pad.axes.map((v) => v),
+        buttons: pad.buttons.map((b) => b.value),
         activeAxes: new Set(),
         activeButtons: new Set()
       });
@@ -374,7 +408,7 @@ export class ControllerManager {
 
   update(dt) {
     const ctrl = this.profileManager.getActiveProfile().controller;
-    const b = ctrl.Bindings;
+    let b = ctrl.Bindings;
     // "Solo tastiera" ignora anche volante e pedaliera
     const wheel = this.preferredDevice === 'keyboard' ? null : this.getWheelConfig();
     const allPads = this.getAllPads();
@@ -405,6 +439,8 @@ export class ControllerManager {
     const pad = this.selectActivePad();
 
     if (pad) {
+      // Configurato a mano dopo aver scelto tasti sui suoi vecchi numeri: valgono quelli di serie
+      if (pad.raw && !standardBindings(b)) b = { ...b, ...PAD_DEFAULTS };
       const rest = this.deviceRestingState.get(pad.index);
 
       // Se siamo in modalità "Premi per assegnare" sul joypad: ascolta sia Assi analogici (grilletti/pedali) sia Bottoni!
@@ -416,7 +452,7 @@ export class ControllerManager {
               if (rest) rest.activeAxes.add(i);
               const { field, onComplete } = this.listeningForBinding;
               this.listeningForBinding = null;
-              if (onComplete) onComplete(field, i);
+              if (onComplete) onComplete(field, i, pad.mapping === 'standard');
               break;
             }
           }
@@ -435,7 +471,7 @@ export class ControllerManager {
                 if (rest) rest.activeAxes.add(i);
                 this.listeningForBinding = null;
                 captured = true;
-                if (onComplete) onComplete(field, `axis:${i}`);
+                if (onComplete) onComplete(field, `axis:${i}`, pad.mapping === 'standard');
                 break;
               }
             }
@@ -447,7 +483,7 @@ export class ControllerManager {
               if ((pad.buttons[i].pressed || pad.buttons[i].value > 0.5) && Math.abs(pad.buttons[i].value - baseBtn) > 0.30) {
                 if (rest) rest.activeButtons.add(i);
                 this.listeningForBinding = null;
-                if (onComplete) onComplete(field, i);
+                if (onComplete) onComplete(field, i, pad.mapping === 'standard');
                 break;
               }
             }
@@ -516,6 +552,8 @@ export class ControllerManager {
         const candidateAxes = isThrottle ? [5, 2, 4, 3] : [4, 2, 5, 3];
         const steerIdx = b.padSteerAxis ?? 0;
         for (const axIdx of candidateAxes) {
+          // Su un controller standard gli assi sono solo le levette: quella destra spinta a fondo non è un grilletto
+          if (pad.mapping === 'standard') break;
           if (axIdx === steerIdx || pad.axes[axIdx] === undefined) continue;
           if (rest && !rest.activeAxes.has(axIdx)) continue;
           const cur = pad.axes[axIdx];

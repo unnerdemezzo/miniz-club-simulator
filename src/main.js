@@ -13,6 +13,7 @@ import {
 } from './data/parts.js';
 import { TRACK_LAYOUTS } from './data/tracks.js';
 import { ProfileManager, CONTROLLER_PRESETS, MODE_PRESET } from './storage/ProfileManager.js';
+import { openPadSetup } from './input/pads/padsetup.ts';
 import { ControllerManager } from './input/ControllerManager.js';
 import { SoundAndCommentary } from './audio/SoundAndCommentary.js';
 import { ReplaySystem, REPLAY_CAMERAS } from './replay/ReplaySystem.js';
@@ -437,6 +438,9 @@ class MiniZSimulatorApp {
       this.sound.speak('Treno di gomme nuove Kyosho montato sul telaio: battistrada al cento per cento!', 'high');
     });
 
+    document.getElementById('btn-pad-setup')?.addEventListener('click', () =>
+      openPadSetup({ closed: () => this.refreshMenuUI() })
+    );
     document.getElementById('sel-gamepad-device')?.addEventListener('change', (e) => {
       this.controller.preferredDevice = e.target.value;
       this.controller.selectActivePad();
@@ -1192,10 +1196,10 @@ class MiniZSimulatorApp {
         const type = btn.dataset.bindType;
         btn.textContent = type === 'pad_axis' ? 'Muovi ora la levetta/volantino...' : 'Premi ora il tasto sul Joypad...';
 
-        this.controller.startListeningForBinding(field, type, (capturedField, index) => {
+        this.controller.startListeningForBinding(field, type, (capturedField, index, padStandard) => {
           btn.classList.remove('listening');
           this.profileManager.updateActiveController(
-            { Bindings: { [capturedField]: index } },
+            { Bindings: { [capturedField]: index, padStandard } },
             this.bodyNamesMap,
             this.trackNamesMap
           );
